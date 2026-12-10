@@ -1,0 +1,11 @@
+pandas>=2.0
+numpy>=1.24
+scipy>=1.10
+scikit-learn>=1.3
+openpyxl>=3.1
+pytest>=7.0
+reportlab>=4.0
+comtradeapicall>=1.2
+# comtradeapicall imports these but does not declare them
+urllib3>=2.0
+requests>=2.31

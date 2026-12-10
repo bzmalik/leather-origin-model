@@ -1,0 +1,100 @@
+table_name,field,data_type,description,source,transformation,quality_check,owner
+hides_by_species,country,TEXT,"Producing country, or an India sub-origin","FAO / ICT, via International Council of Tanners statistics page",India bovine split into buffalo and cattle rows,non-empty,Bilal Malik
+hides_by_species,species,TEXT,"bovine, ovine or goat","FAO / ICT, via International Council of Tanners statistics page",carried from raw,in ref_species,Bilal Malik
+hides_by_species,year,INTEGER,Reference year,"FAO / ICT, via International Council of Tanners statistics page",carried from raw,none,Bilal Malik
+hides_by_species,pieces_millions,REAL,"Pieces produced, millions","FAO / ICT, via International Council of Tanners statistics page",India rows multiplied by the 62/38 buffalo/cattle head share,non-negative,Bilal Malik
+hides_by_species,mass_kg,REAL,Hide mass in kg,derived,"pieces * 1e6 * kg_per_piece, India rows split",non-negative,Bilal Malik
+hides_by_species,provenance,TEXT,"Real FAO figure, or derived India split",pipeline,set per row,non-empty,Bilal Malik
+hides_by_species,loaded_at,TEXT,UTC timestamp of the load,pipeline,carried from raw,non-empty,Bilal Malik
+input_importance,input,TEXT,Regression term: a model input or an interaction between two,scripts/sklearn_regression.py,none,non-empty,Bilal Malik
+input_importance,std_coefficient,REAL,"Standardized coefficient: effect on the output of a 1 SD change in this input, in SD of the output",scikit-learn LinearRegression on standardized features,StandardScaler then OLS,finite,Bilal Malik
+input_importance,abs_importance,REAL,"Absolute value of the standardized coefficient, for ranking",derived,abs(),non-negative,Bilal Malik
+input_importance,raw_coefficient,REAL,"Coefficient on the untransformed scale, interpretable in probability units",scikit-learn LinearRegression on raw features,none,finite,Bilal Malik
+input_importance,p_value,REAL,Two-sided p-value from the independent OLS implementation,model/regression.py,t-test on the coefficient,between 0 and 1,Bilal Malik
+input_importance,r2_full_model,REAL,R-squared of the full three-term model,derived,sklearn .score(),between 0 and 1,Bilal Malik
+input_importance,cv_r2,REAL,"Mean 5-fold cross-validated R-squared, guarding against overfit",derived,"cross_val_score, KFold(5, shuffled)",between 0 and 1,Bilal Malik
+model_inputs,parameter,TEXT,Origin the prior applies to; India is split into buffalo and cattle,analyst estimate,none,non-empty,Bilal Malik
+model_inputs,zabiha_share,REAL,Assumed share of national slaughter throughput in plants running halal slaughter,"analyst estimate, not a published measurement",none,between 0 and 1,Bilal Malik
+model_inputs,jafari_factor,REAL,Assumed share of that halal slaughter meeting Ja'fari conditions,analyst estimate,none,between 0 and 1,Bilal Malik
+model_inputs,fallen_stock,REAL,Assumed share of hides from animals that died un-slaughtered (mayta),analyst estimate,none,between 0 and 1,Bilal Malik
+model_inputs,muslim_majority,INTEGER,1 if the origin is a Muslim-majority jurisdiction,reference,none,0 or 1,Bilal Malik
+model_inputs,confidence,TEXT,"high, medium or low - drives the Monte Carlo spread for this parameter",analyst judgement,none,"in (high, medium, low)",Bilal Malik
+model_inputs,effective,REAL,(1 - fallen_stock) * zabiha_share * jafari_factor,derived,product of the three above,between 0 and 1,Bilal Malik
+model_inputs,note,TEXT,Stated basis for the estimate,analyst,none,none,Bilal Malik
+model_inputs,loaded_at,TEXT,UTC timestamp of the load,pipeline,datetime.now(timezone.utc),non-empty,Bilal Malik
+raw_comtrade_trade,reporter,TEXT,Importing country,"Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",none,ref_countries join,Bilal Malik
+raw_comtrade_trade,partner,TEXT,Exporting (partner) country,"Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",none,ref_countries join,Bilal Malik
+raw_comtrade_trade,net_weight_kg,REAL,Bilateral flow mass in kg,"Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",matrix cell converted to tidy rows; zero cells dropped,positive,Bilal Malik
+raw_comtrade_trade,stage,TEXT,"Chain stage: raw, semi or finished",pipeline,assigned per matrix,in ref_hs_codes.stage,Bilal Malik
+raw_comtrade_trade,species,TEXT,"Species stream: bovine, ovine or other. HS separates these at the heading level.",pipeline,assigned per stream,"in (bovine, ovine, other)",Bilal Malik
+raw_comtrade_trade,hs_code,TEXT,HS 4-digit heading for this stage,pipeline,"raw=4101, semi=4104, finished=4107",every code maps to ref_hs_codes,Bilal Malik
+raw_comtrade_trade,year,INTEGER,Reference year,pipeline,constant 2015 to match the FAO endowment,none,Bilal Malik
+raw_comtrade_trade,provenance,TEXT,"REAL Comtrade pull, or STRUCTURAL PLACEHOLDER. Read this before citing any flow.",pipeline,set by whether data/comtrade_flow_*.csv exists,non-empty,Bilal Malik
+raw_comtrade_trade,loaded_at,TEXT,UTC timestamp of the load,pipeline,datetime.now(timezone.utc),non-empty,Bilal Malik
+raw_fao_hides,country,TEXT,Producing country as named by FAO/ICT,"FAO / ICT, via International Council of Tanners statistics page",none - as published,ref_countries join,Bilal Malik
+raw_fao_hides,pieces_millions,REAL,"Hides or skins produced, millions of pieces, 2015","FAO / ICT, via International Council of Tanners statistics page",none - as published,non-negative,Bilal Malik
+raw_fao_hides,species,TEXT,"bovine, ovine or goat","FAO / ICT, via International Council of Tanners statistics page",assigned from the source table the row came from,ref_species join,Bilal Malik
+raw_fao_hides,year,INTEGER,Reference year of the FAO figure,"FAO / ICT, via International Council of Tanners statistics page",constant 2015,none,Bilal Malik
+raw_fao_hides,kg_per_piece,REAL,Mean green hide/skin weight used to convert pieces to mass,ref_species assumption,lookup from ref_species,between 1 and 30,Bilal Malik
+raw_fao_hides,mass_kg,REAL,Raw hide production in kg,derived,pieces_millions * 1e6 * kg_per_piece,non-negative,Bilal Malik
+raw_fao_hides,source,TEXT,Citation string for the published figure,"FAO / ICT, via International Council of Tanners statistics page",constant,non-empty,Bilal Malik
+raw_fao_hides,provenance,TEXT,Whether the row is real published data or a model placeholder,pipeline,constant per load,non-empty,Bilal Malik
+raw_fao_hides,loaded_at,TEXT,UTC timestamp of the load that wrote this row,pipeline,datetime.now(timezone.utc),non-empty,Bilal Malik
+ref_countries,country,TEXT,Country name used throughout this database,analyst mapping,none,unique,Bilal Malik
+ref_countries,in_fao_hides,INTEGER,Whether FAO publishes hide production for it,"FAO / ICT, via International Council of Tanners statistics page",membership test,0 or 1,Bilal Malik
+ref_countries,in_fao_leather_output,INTEGER,Whether FAO publishes leather output for it,"FAO / ICT, via International Council of Tanners statistics page",membership test,0 or 1,Bilal Malik
+ref_countries,is_transit,INTEGER,Entrepot: endowment forced to zero so flows resolve to true origins,analyst mapping,membership test,0 or 1,Bilal Malik
+ref_countries,chain_entry_rate,REAL,Share of hides reaching a tannery rather than landfill,industry reporting,lookup with 0.60 global fallback,between 0 and 1,Bilal Malik
+ref_countries,has_zabiha_prior,INTEGER,"Whether a specific prior exists, as opposed to the fallback",pipeline,membership test,0 or 1,Bilal Malik
+ref_countries,name_note,TEXT,How FAO and Comtrade differ in naming this country,analyst,none,none,Bilal Malik
+ref_enduse,sector,TEXT,End-use sector,UKLF/ICT 2015,none,unique,Bilal Malik
+ref_enduse,share_of_leather,REAL,Sector share of world leather consumption,UKLF/ICT 2015,none,between 0 and 1,Bilal Malik
+ref_enduse,m2_per_unit,REAL,Hide-equivalent square metres per leather-bearing unit,analyst estimate,none,positive,Bilal Malik
+ref_enduse,penetration,REAL,Share of units carrying any leather,analyst estimate,none,between 0 and 1,Bilal Malik
+ref_enduse,genuine_share,REAL,"Share of leather-bearing units whose leather is genuine, not synthetic",analyst estimate,none,between 0 and 1,Bilal Malik
+ref_enduse,source,TEXT,Provenance of the row,analyst,none,non-empty,Bilal Malik
+ref_hs_codes,hs_code,TEXT,"HS heading, 4 or 6 digit",WCO Harmonized System,none,unique,Bilal Malik
+ref_hs_codes,description,TEXT,Plain-language meaning of the heading,WCO Harmonized System,none,non-empty,Bilal Malik
+ref_hs_codes,stage,TEXT,"raw, semi, finished, component, downstream or excluded",analyst mapping,none,non-empty,Bilal Malik
+ref_hs_codes,species,TEXT,Species the heading covers,analyst mapping,none,non-empty,Bilal Malik
+ref_hs_codes,in_mass_balance,INTEGER,1 if the heading enters the hide mass balance,analyst mapping,downstream and excluded headings are 0,0 or 1,Bilal Malik
+ref_hs_codes,note,TEXT,Known limitation of the heading,analyst,none,none,Bilal Malik
+ref_species,species,TEXT,Species key used across the model,analyst mapping,none,unique,Bilal Malik
+ref_species,faostat_item,TEXT,Matching FAOSTAT item name and code,FAOSTAT,none,non-empty,Bilal Malik
+ref_species,kg_per_piece,REAL,Mean green weight per piece,FAO compendium ratio,none,positive,Bilal Malik
+ref_species,share_of_world_leather,REAL,Species share of world leather output,"FAO / ICT, via International Council of Tanners statistics page",none,between 0 and 1,Bilal Malik
+ref_species,assumption,TEXT,Basis for the per-piece weight,analyst,none,non-empty,Bilal Malik
+ref_zabiha_assumptions,origin,TEXT,Origin the assumption applies to,analyst estimate,none,unique,Bilal Malik
+ref_zabiha_assumptions,zabiha_share,REAL,Halal-certified slaughter throughput share,analyst estimate,none,between 0 and 1,Bilal Malik
+ref_zabiha_assumptions,jafari_factor,REAL,Share meeting Ja'fari conditions,analyst estimate,none,between 0 and 1,Bilal Malik
+ref_zabiha_assumptions,fallen_stock,REAL,Share dying un-slaughtered,analyst estimate,none,between 0 and 1,Bilal Malik
+ref_zabiha_assumptions,effective_zabiha,REAL,"Product of the three, rounded",derived,product,between 0 and 1,Bilal Malik
+ref_zabiha_assumptions,muslim_majority,INTEGER,1 if Muslim-majority jurisdiction,reference,none,0 or 1,Bilal Malik
+ref_zabiha_assumptions,confidence,TEXT,Confidence tier driving Monte Carlo spread,analyst judgement,none,"in (high, medium, low)",Bilal Malik
+ref_zabiha_assumptions,basis,TEXT,Stated reason for the estimate,analyst,none,non-empty,Bilal Malik
+simulation_results,draw,INTEGER,"Monte Carlo draw index, 0-59",Monte Carlo draw over slaughter priors and processing yields,loop counter,non-negative,Bilal Malik
+simulation_results,country,TEXT,Country whose pool this row describes,pipeline,none,ref_countries join,Bilal Malik
+simulation_results,input_slaughter_zabiha,REAL,L1: effective zabiha share at slaughter in this country for this draw,Monte Carlo draw over slaughter priors and processing yields,"(1 - fallen_stock) * zabiha_share * jafari_factor, each drawn from a Beta at its confidence tier",between 0 and 1,Bilal Malik
+simulation_results,zabiha_probability,REAL,L2: zabiha share of this country's finished-leather pool after trade mixing,Monte Carlo draw over slaughter priors and processing yields,Leontief origin shares weighted by each origin's effective zabiha rate,between 0 and 1,Bilal Malik
+simulation_results,self_origin_share,REAL,Share of this country's finished pool that is its own hide. For split origins such as India it is the SUM of the sub-origin columns.,Monte Carlo draw over slaughter priors and processing yields,"diagonal of the finished-stage origin matrix, summing sub-origins","between 0 and 1, never null",Bilal Malik
+simulation_results,pool_kg,REAL,"Finished-leather pool mass for this country in this draw, kg",Monte Carlo draw over slaughter priors and processing yields,model output,positive,Bilal Malik
+simulation_results,species,TEXT,Species stream this row's pool belongs to,pipeline,assigned per stream,"in (bovine, ovine, other)",Bilal Malik
+simulation_results,loaded_at,TEXT,UTC timestamp of the load,pipeline,datetime.now(timezone.utc),non-empty,Bilal Malik
+trade_reconciled,reporter,TEXT,Importing country,"Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",none,ref_countries join,Bilal Malik
+trade_reconciled,partner,TEXT,Exporting country,"Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",none,ref_countries join,Bilal Malik
+trade_reconciled,importer_value,REAL,"Flow mass as declared by the importer, kg","Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",import leg of the matrix,non-negative,Bilal Malik
+trade_reconciled,stage,TEXT,Chain stage,pipeline,carried from raw,in ref_hs_codes.stage,Bilal Malik
+trade_reconciled,species,TEXT,"Species stream, carried from raw",pipeline,carried from raw,"in (bovine, ovine, other)",Bilal Malik
+trade_reconciled,hs_code,TEXT,HS heading,pipeline,carried from raw,maps to ref_hs_codes,Bilal Malik
+trade_reconciled,year,INTEGER,Reference year,pipeline,carried from raw,none,Bilal Malik
+trade_reconciled,provenance,TEXT,"Real or placeholder, carried from raw",pipeline,carried from raw,non-empty,Bilal Malik
+trade_reconciled,loaded_at,TEXT,UTC timestamp of the load,pipeline,carried from raw,non-empty,Bilal Malik
+trade_reconciled,exporter_value,REAL,"Flow mass as declared by the exporter, kg","Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",transpose of the export leg,non-negative,Bilal Malik
+trade_reconciled,gap_share,REAL,Mirror discrepancy: |importer - exporter| / max of the two,derived,absolute difference over the larger leg,between 0 and 1,Bilal Malik
+trade_reconciled,reconciled_kg,REAL,Single agreed flow mass used by the model,derived,"geometric mean where both legs are positive, else whichever leg exists",positive,Bilal Malik
+validation,country,TEXT,Country compared against published leather output,"FAO / ICT, via International Council of Tanners statistics page",none,ref_countries join,Bilal Malik
+validation,predicted_Msqft,REAL,"Model's predicted finished-leather pool, million sq ft",model output,pool_kg * 45/20 / 1e6,positive,Bilal Malik
+validation,actual_Msqft,REAL,"FAO published leather output, million sq ft, 2015. NEVER an input to the model.","FAO / ICT, via International Council of Tanners statistics page",none - as published,positive,Bilal Malik
+validation,ratio,REAL,predicted / actual,derived,division,positive,Bilal Malik
+validation,log_err,REAL,Natural log of the ratio,derived,log(ratio),finite,Bilal Malik
+validation,loaded_at,TEXT,UTC timestamp of the load,pipeline,datetime.now(timezone.utc),non-empty,Bilal Malik
