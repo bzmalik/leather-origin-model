@@ -327,3 +327,29 @@ def test_gap_share_is_a_fraction(conn):
     d = q(conn, "SELECT COUNT(*) n FROM trade_reconciled "
                 "WHERE gap_share < 0 OR gap_share > 1")
     assert d["n"][0] == 0
+
+
+def test_exports_match_the_database(conn):
+    """exports/ once went stale while the database moved on, so a dashboard
+    built from it would have shown placeholder-era numbers. This fails if the
+    CSVs drift from the tables again."""
+    import pandas as _pd
+    exports = ROOT / "exports"
+    if not exports.exists():
+        pytest.skip("exports/ not generated yet")
+    for name in ["simulation_results", "input_importance", "validation"]:
+        f = exports / f"{name}.csv"
+        if not f.exists():
+            pytest.fail(f"exports/{name}.csv missing - run scripts/export_tableau.py")
+        csv = _pd.read_csv(f)
+        db = q(conn, f"SELECT * FROM {name}")
+        assert len(csv) == len(db), (
+            f"exports/{name}.csv has {len(csv)} rows, database has {len(db)}. "
+            "Stale export - run scripts/export_tableau.py")
+    imp_csv = _pd.read_csv(exports / "input_importance.csv").set_index("input")
+    imp_db = q(conn, "SELECT * FROM input_importance").set_index("input")
+    for term in imp_db.index:
+        assert abs(imp_csv.loc[term, "std_coefficient"]
+                   - imp_db.loc[term, "std_coefficient"]) < 1e-6, (
+            f"exports/input_importance.csv disagrees with the database on "
+            f"'{term}' - stale export")
