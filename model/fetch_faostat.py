@@ -1,0 +1,150 @@
+"""
+fetch_faostat.py -- pull livestock slaughter numbers from the FAOSTAT API.
+
+WHY THIS EXISTS
+    The hide endowment in model/real_data.py was transcribed by hand from
+    FAO/ICT published tables. That is real FAO data, but it is not the FAOSTAT
+    API, and a CV bullet naming the API should be backed by code that calls it.
+    This script calls it.
+
+WHAT IT PULLS
+    Domain QCL (Crops and Livestock Products), element 5320
+    "Producing or Slaughtered Animals", in head, for:
+        866  Cattle        976  Sheep
+        946  Buffalo      1016  Goats
+    Head counts are converted to hide mass with the per-piece weights in
+    ref_species. FAOSTAT is the better source for this than the ICT tables
+    because it is machine-readable, versioned and covers every country.
+
+A BONUS WORTH HAVING
+    The India buffalo/cattle split is currently a hardcoded 62/38. Cattle and
+    buffalo are separate FAOSTAT items, so this script derives that split from
+    actual slaughter numbers instead, and prints what it found.
+
+NETWORK
+    FAOSTAT is not reachable from the Claude-connected sandbox (the egress
+    allowlist refuses it), so run this in your own Terminal:
+        python model/fetch_faostat.py
+    No key or account is needed. FAOSTAT is open.
+
+OUTPUT
+    data/faostat_slaughter.csv  -- country, species, head, mass_kg, year
+    scripts/load_db.py uses it automatically when present.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+try:
+    import requests
+except ImportError:
+    sys.exit("pip install requests")
+
+BASE = "https://fenixservices.fao.org/faostat/api/v1/en/data/QCL"
+ELEMENT_SLAUGHTERED = "5320"          # Producing or slaughtered animals (head)
+
+ITEMS = {"866": "cattle", "946": "buffalo", "976": "sheep", "1016": "goats"}
+
+# Head -> green hide mass. Buffalo hides are heavier than cattle hides.
+KG_PER_HEAD = {"cattle": 20.0, "buffalo": 25.0, "sheep": 4.0, "goats": 2.0}
+
+# Which model species each FAOSTAT item feeds.
+TO_MODEL_SPECIES = {"cattle": "bovine", "buffalo": "bovine",
+                    "sheep": "ovine", "goats": "goat"}
+
+YEARS = "2015"        # match the ICT tables already in real_data.py
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "data" / "faostat_slaughter.csv"
+
+
+def fetch(item_code: str) -> pd.DataFrame:
+    params = {
+        "area": ">", "item": item_code, "element": ELEMENT_SLAUGHTERED,
+        "year": YEARS, "show_codes": "true", "show_unit": "true",
+        "show_flags": "false", "null_values": "false", "output_type": "objects",
+    }
+    r = requests.get(BASE, params=params, timeout=90)
+    r.raise_for_status()
+    payload = r.json()
+    rows = payload.get("data", [])
+    if not rows:
+        raise RuntimeError(f"FAOSTAT returned no rows for item {item_code}")
+    return pd.DataFrame(rows)
+
+
+def main() -> None:
+    frames = []
+    for code, name in ITEMS.items():
+        print(f"  fetching FAOSTAT QCL item {code} ({name}) ...")
+        try:
+            df = fetch(code)
+        except Exception as e:
+            print(f"    FAILED: {e}")
+            continue
+        area_col = next((c for c in ("Area", "area") if c in df.columns), None)
+        val_col = next((c for c in ("Value", "value") if c in df.columns), None)
+        if not area_col or not val_col:
+            print(f"    unexpected columns: {list(df.columns)[:8]}")
+            continue
+        d = df[[area_col, val_col]].copy()
+        d.columns = ["country", "head"]
+        d["head"] = pd.to_numeric(d["head"], errors="coerce")
+        d = d.dropna(subset=["head"])
+        d = d[~d["country"].str.contains(
+            "World|Africa|Americas|Asia|Europe|Oceania|Union|income|net food",
+            case=False, na=False)]
+        d["faostat_item"] = name
+        d["species"] = TO_MODEL_SPECIES[name]
+        d["mass_kg"] = d["head"] * KG_PER_HEAD[name]
+        d["year"] = int(YEARS)
+        frames.append(d)
+        print(f"    {len(d)} countries, {d['head'].sum() / 1e6:.1f}M head")
+
+    if not frames:
+        sys.exit("No FAOSTAT data retrieved. Check your connection and retry.")
+
+    out = pd.concat(frames, ignore_index=True)
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    out.to_csv(OUT, index=False)
+    print(f"\nWrote {OUT} ({len(out)} rows)")
+
+    # India buffalo/cattle split, derived rather than assumed.
+    ind = out[(out["country"].str.strip() == "India")
+              & (out["faostat_item"].isin(["cattle", "buffalo"]))]
+    if len(ind) == 2:
+        m = ind.set_index("faostat_item")["mass_kg"]
+        buf = m["buffalo"] / (m["buffalo"] + m["cattle"])
+        print(f"\nIndia bovine split from FAOSTAT slaughter numbers:")
+        print(f"  buffalo {buf:.0%} / cattle {1 - buf:.0%}")
+        print(f"  (the model currently assumes 62% / 38% -- update SPLITS in")
+        print(f"   scripts/load_db.py and model/real_tests.py if these differ)")
+
+    # Cross-check against the hand-transcribed ICT tables.
+    try:
+        sys.path.insert(0, str(ROOT / "model"))
+        import real_data as RD
+        bov = (out[out["species"] == "bovine"]
+               .groupby("country")["mass_kg"].sum() / 1e9)
+        ict = RD.domestic_hide_mass("bovine") / 1e9
+        common = [c for c in ict.index if c in bov.index]
+        if len(common) >= 5:
+            comp = pd.DataFrame({"faostat_Mt": bov.reindex(common).round(2),
+                                 "ict_Mt": ict.reindex(common).round(2)})
+            comp["ratio"] = (comp["faostat_Mt"] / comp["ict_Mt"]).round(2)
+            print("\nCross-check, FAOSTAT API vs the hand-transcribed ICT table:")
+            print(comp.head(12).to_string())
+            print(f"\n  median ratio {comp['ratio'].median():.2f} "
+                  f"(1.00 = the two sources agree)")
+            print("  Large disagreements are worth investigating before "
+                  "switching the endowment over.")
+    except Exception as e:
+        print(f"(cross-check skipped: {e})")
+
+    print("\nNext: bash scripts/run_all.sh")
+
+
+if __name__ == "__main__":
+    main()

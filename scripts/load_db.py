@@ -84,6 +84,10 @@ def main() -> None:
     countries = RT.countries()
 
     # ---------- RAW: FAO hide production (real) --------------------------
+    # Prefer the FAOSTAT API pull when model/fetch_faostat.py has been run;
+    # fall back to the hand-transcribed FAO/ICT tables in real_data.py.
+    faostat_csv = ROOT / "data" / "faostat_slaughter.csv"
+    USE_FAOSTAT_API = faostat_csv.exists()
     raw_live = pd.concat([
         pd.DataFrame({"country": s.index, "pieces_millions": s.values,
                       "species": sp, "year": 2015})
@@ -93,8 +97,22 @@ def main() -> None:
     ], ignore_index=True)
     raw_live["kg_per_piece"] = raw_live["species"].map(RD.KG_PER_PIECE)
     raw_live["mass_kg"] = raw_live["pieces_millions"] * 1e6 * raw_live["kg_per_piece"]
-    raw_live["source"] = RD.SOURCE
-    raw_live["provenance"] = "REAL - FAO/ICT published statistics"
+    if USE_FAOSTAT_API:
+        fao = pd.read_csv(faostat_csv)
+        api = (fao.groupby(["country", "species"], as_index=False)
+                  .agg(head=("head", "sum"), mass_kg=("mass_kg", "sum")))
+        api["year"] = int(fao["year"].iloc[0])
+        api["pieces_millions"] = api["head"] / 1e6
+        api["kg_per_piece"] = api["mass_kg"] / api["head"].replace(0, np.nan)
+        api["source"] = "FAOSTAT API, domain QCL, element 5320 (slaughtered head)"
+        api["provenance"] = "REAL - FAOSTAT API"
+        raw_live = api[["country", "pieces_millions", "species", "year",
+                        "kg_per_piece", "mass_kg", "source", "provenance"]]
+    else:
+        raw_live["source"] = RD.SOURCE
+        raw_live["provenance"] = ("REAL - FAO/ICT published statistics "
+                                  "(hand-transcribed; run model/fetch_faostat.py "
+                                  "to use the FAOSTAT API instead)")
     raw_live["loaded_at"] = LOADED_AT
     raw_live.to_sql("raw_fao_hides", conn, if_exists="replace", index=False)
 
