@@ -323,10 +323,21 @@ def test_india_split_conserves_mass(conn):
     assert np.isclose(parts, d.loc["India", "mass_kg"], rtol=1e-6)
 
 
-def test_gap_share_is_a_fraction(conn):
+def test_asymmetry_share_is_a_fraction(conn):
     d = q(conn, "SELECT COUNT(*) n FROM trade_reconciled "
-                "WHERE gap_share < 0 OR gap_share > 1")
+                "WHERE asymmetry_share < 0 OR asymmetry_share > 1")
     assert d["n"][0] == 0
+
+
+def test_no_column_claims_to_be_a_mirror_leg(conn):
+    """The old importer_value/exporter_value pair implied this table held both
+    declarations of each flow. It never did -- the mirror blend happens in
+    fetch_comtrade.py and only one number survives. Those names made query 1
+    read as a mirror check that was really measuring one-way trade."""
+    cols = {c.name for c in q(conn, "PRAGMA table_info(trade_reconciled)").itertuples()}
+    assert "exporter_value" not in cols and "gap_share" not in cols, (
+        "misleading legacy column names are back")
+    assert {"flow_kg", "reverse_flow_kg", "asymmetry_share"} <= cols
 
 
 def test_exports_match_the_database(conn):

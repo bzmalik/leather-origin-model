@@ -49,14 +49,13 @@ DESCRIPTIONS = {
 
     ("trade_reconciled", "reporter"): ("Importing country", GRAV, "none", "ref_countries join"),
     ("trade_reconciled", "partner"): ("Exporting country", GRAV, "none", "ref_countries join"),
-    ("trade_reconciled", "importer_value"): ("Flow mass as declared by the importer, kg", GRAV, "import leg of the matrix", "non-negative"),
-    ("trade_reconciled", "exporter_value"): ("Flow mass as declared by the exporter, kg", GRAV, "transpose of the export leg", "non-negative"),
-    ("trade_reconciled", "gap_share"): ("Mirror discrepancy: |importer - exporter| / max of the two", "derived", "absolute difference over the larger leg", "between 0 and 1"),
-    ("trade_reconciled", "reconciled_kg"): ("Single agreed flow mass used by the model", "derived", "geometric mean where both legs are positive, else whichever leg exists", "positive"),
+    ("trade_reconciled", "flow_kg"): ("Bilateral flow mass in kg, already mirror-reconciled upstream by model/fetch_comtrade.py", "UN Comtrade (both legs, geometric mean)", "blended before load", "positive"),
+    ("trade_reconciled", "reverse_flow_kg"): ("Mass flowing the OPPOSITE way on this route (partner imports from reporter). A different trade flow, not the other declaration of this one.", "UN Comtrade", "transpose of the flow matrix", "non-negative"),
+    ("trade_reconciled", "asymmetry_share"): ("How one-way this route is: 1.0 = trade in one direction only, 0.0 = balanced both ways. NOT a mirror discrepancy.", "derived", "|flow - reverse| / larger of the two", "between 0 and 1"),
+    ("trade_reconciled", "reconciled_kg"): ("The flow mass the model uses, equal to flow_kg", "derived", "carried from flow_kg; the mirror blend happened in fetch_comtrade.py", "positive"),
     ("trade_reconciled", "stage"): ("Chain stage", "pipeline", "carried from raw", "in ref_hs_codes.stage"),
     ("trade_reconciled", "hs_code"): ("HS heading", "pipeline", "carried from raw", "maps to ref_hs_codes"),
     ("trade_reconciled", "year"): ("Reference year", "pipeline", "carried from raw", "none"),
-    ("trade_reconciled", "net_weight_kg"): ("Unreconciled mass carried through from raw", GRAV, "carried from raw", "positive"),
     ("trade_reconciled", "provenance"): ("Real or placeholder, carried from raw", "pipeline", "carried from raw", "non-empty"),
     ("trade_reconciled", "loaded_at"): ("UTC timestamp of the load", "pipeline", "carried from raw", "non-empty"),
 

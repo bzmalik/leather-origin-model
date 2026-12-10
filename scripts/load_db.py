@@ -130,28 +130,37 @@ def main() -> None:
 
         for st, M in flows.items():
             all_raw.append(long_form(M, st, HS_OF[species][st], prov, species))
-            imp = long_form(M, st, HS_OF[species][st], prov, species).rename(
-                columns={"net_weight_kg": "importer_value"})
-            lookup = M.T.stack()
-            imp["exporter_value"] = [float(lookup.get((r, p), 0.0))
-                                     for r, p in zip(imp["reporter"], imp["partner"])]
-            all_rec.append(imp)
+            # NOTE ON WHAT THIS COLUMN IS.
+            # True mirror reconciliation (importer leg vs exporter leg of the
+            # SAME flow) happens upstream in model/fetch_comtrade.py, which
+            # blends the two legs by geometric mean. By the time the matrix
+            # reaches here there is only one number per pair, so the legs
+            # cannot be recovered.
+            # M.T gives the flow in the OPPOSITE direction (what the partner
+            # imports from the reporter) -- a different trade flow, not the
+            # other declaration of this one. Calling it "exporter_value" made
+            # query 1 read as a mirror check when it was really measuring
+            # bilateral asymmetry, and showed gap_share = 1.00 for every large
+            # one-way flow, which looked alarming and meant nothing.
+            rec = long_form(M, st, HS_OF[species][st], prov, species).rename(
+                columns={"net_weight_kg": "flow_kg"})
+            reverse = M.T.stack()
+            rec["reverse_flow_kg"] = [float(reverse.get((r, p), 0.0))
+                                      for r, p in zip(rec["reporter"], rec["partner"])]
+            all_rec.append(rec)
 
     raw_trade = pd.concat(all_raw, ignore_index=True)
     raw_trade.to_sql("raw_comtrade_trade", conn, if_exists="replace", index=False)
 
     trade_reconciled = pd.concat(all_rec, ignore_index=True)
-    mx = trade_reconciled[["importer_value", "exporter_value"]].max(axis=1)
-    trade_reconciled["gap_share"] = (
-        (trade_reconciled["importer_value"]
-         - trade_reconciled["exporter_value"]).abs() / mx.replace(0, np.nan)
+    mx = trade_reconciled[["flow_kg", "reverse_flow_kg"]].max(axis=1)
+    # 1.0 = entirely one-way trade; 0.0 = perfectly balanced both ways.
+    trade_reconciled["asymmetry_share"] = (
+        (trade_reconciled["flow_kg"]
+         - trade_reconciled["reverse_flow_kg"]).abs() / mx.replace(0, np.nan)
     ).fillna(0.0).round(4)
-    trade_reconciled["reconciled_kg"] = np.where(
-        (trade_reconciled["importer_value"] > 0)
-        & (trade_reconciled["exporter_value"] > 0),
-        np.sqrt(trade_reconciled["importer_value"]
-                * trade_reconciled["exporter_value"]),
-        trade_reconciled[["importer_value", "exporter_value"]].max(axis=1))
+    # Already mirror-reconciled upstream; carried through under a clear name.
+    trade_reconciled["reconciled_kg"] = trade_reconciled["flow_kg"]
     trade_reconciled.to_sql("trade_reconciled", conn, if_exists="replace", index=False)
 
     flows = flows_by_species["bovine"]

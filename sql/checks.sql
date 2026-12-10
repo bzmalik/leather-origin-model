@@ -3,13 +3,18 @@
 --   sqlite3 data/leather.db < sql/checks.sql
 -- Queries 2, 3, 5, 6 and 7 should return NO ROWS. Anything they return is a defect.
 
--- 1. Largest mirror discrepancies: where do importer and exporter disagree most?
-SELECT reporter, partner, hs_code, year,
-       ROUND(importer_value, 0) AS importer_value,
-       ROUND(exporter_value, 0) AS exporter_value,
-       gap_share
+-- 1. Most one-sided trade routes (asymmetry, NOT a mirror check).
+--    Mirror reconciliation -- importer leg vs exporter leg of the same flow --
+--    happens upstream in model/fetch_comtrade.py, which blends the two legs by
+--    geometric mean before the data ever reaches this database. What this query
+--    shows is how one-way each route is: hides flow USA -> China at scale with
+--    almost nothing coming back, which is the real structure of the trade.
+SELECT reporter AS importer, partner AS exporter, hs_code, year,
+       ROUND(flow_kg / 1000.0, 0)         AS flow_tonnes,
+       ROUND(reverse_flow_kg / 1000.0, 0) AS reverse_tonnes,
+       asymmetry_share
 FROM trade_reconciled
-ORDER BY gap_share DESC, importer_value DESC
+ORDER BY flow_kg DESC
 LIMIT 20;
 
 -- 2. Any trade code with no entry in the reference table? (expect none)

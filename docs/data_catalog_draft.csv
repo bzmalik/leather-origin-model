@@ -82,16 +82,16 @@ simulation_results,species,TEXT,Species stream this row's pool belongs to,pipeli
 simulation_results,loaded_at,TEXT,UTC timestamp of the load,pipeline,datetime.now(timezone.utc),non-empty,Bilal Malik
 trade_reconciled,reporter,TEXT,Importing country,"Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",none,ref_countries join,Bilal Malik
 trade_reconciled,partner,TEXT,Exporting country,"Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",none,ref_countries join,Bilal Malik
-trade_reconciled,importer_value,REAL,"Flow mass as declared by the importer, kg","Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",import leg of the matrix,non-negative,Bilal Malik
+trade_reconciled,flow_kg,REAL,"Bilateral flow mass in kg, already mirror-reconciled upstream by model/fetch_comtrade.py","UN Comtrade (both legs, geometric mean)",blended before load,positive,Bilal Malik
 trade_reconciled,stage,TEXT,Chain stage,pipeline,carried from raw,in ref_hs_codes.stage,Bilal Malik
 trade_reconciled,species,TEXT,"Species stream, carried from raw",pipeline,carried from raw,"in (bovine, ovine, other)",Bilal Malik
 trade_reconciled,hs_code,TEXT,HS heading,pipeline,carried from raw,maps to ref_hs_codes,Bilal Malik
 trade_reconciled,year,INTEGER,Reference year,pipeline,carried from raw,none,Bilal Malik
 trade_reconciled,provenance,TEXT,"Real or placeholder, carried from raw",pipeline,carried from raw,non-empty,Bilal Malik
 trade_reconciled,loaded_at,TEXT,UTC timestamp of the load,pipeline,carried from raw,non-empty,Bilal Malik
-trade_reconciled,exporter_value,REAL,"Flow mass as declared by the exporter, kg","Gravity allocation: importers weighted by FAO published tanning capacity, exporters by FAO published hide production",transpose of the export leg,non-negative,Bilal Malik
-trade_reconciled,gap_share,REAL,Mirror discrepancy: |importer - exporter| / max of the two,derived,absolute difference over the larger leg,between 0 and 1,Bilal Malik
-trade_reconciled,reconciled_kg,REAL,Single agreed flow mass used by the model,derived,"geometric mean where both legs are positive, else whichever leg exists",positive,Bilal Malik
+trade_reconciled,reverse_flow_kg,REAL,"Mass flowing the OPPOSITE way on this route (partner imports from reporter). A different trade flow, not the other declaration of this one.",UN Comtrade,transpose of the flow matrix,non-negative,Bilal Malik
+trade_reconciled,asymmetry_share,REAL,"How one-way this route is: 1.0 = trade in one direction only, 0.0 = balanced both ways. NOT a mirror discrepancy.",derived,|flow - reverse| / larger of the two,between 0 and 1,Bilal Malik
+trade_reconciled,reconciled_kg,REAL,"The flow mass the model uses, equal to flow_kg",derived,carried from flow_kg; the mirror blend happened in fetch_comtrade.py,positive,Bilal Malik
 validation,country,TEXT,Country compared against published leather output,"FAO / ICT, via International Council of Tanners statistics page",none,ref_countries join,Bilal Malik
 validation,predicted_Msqft,REAL,"Model's predicted finished-leather pool, million sq ft",model output,pool_kg * 45/20 / 1e6,positive,Bilal Malik
 validation,actual_Msqft,REAL,"FAO published leather output, million sq ft, 2015. NEVER an input to the model.","FAO / ICT, via International Council of Tanners statistics page",none - as published,positive,Bilal Malik
