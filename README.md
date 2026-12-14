@@ -18,8 +18,10 @@ tables exist, so it must run after every script that creates one.
 python scripts/load_db.py            # build data/leather.db
 python scripts/build_reference.py    # reference tables
 python scripts/sklearn_regression.py # driver analysis -> input_importance
+python scripts/export_tableau.py     # exports/*.csv
+python scripts/build_excel_results.py# docs/leather-results.xlsx
 python scripts/build_catalog.py      # docs/data-catalog.xlsx  (LAST)
-pytest tests/ -q                     # 59 tests
+pytest tests/ -q                     # 65 tests
 ```
 
 ## Scope
@@ -57,7 +59,20 @@ Every raw row carries a `provenance` column. **Read it before citing any figure.
   tanning capacity, exporters by published hide production) but whose
   cell-level flows are modelled, not observed.
 
-To replace it with real data: get a free subscription key from
+**The committed flow files are a real Comtrade pull.** `data/comtrade_flow_*.csv`
+hold 1,593 bilateral flows (2.42 Mt, HS 4101/4104/4107, bovine), mirror-reconciled
+by geometric mean and averaged over three years. They are what produces the
+Spearman 0.701 validation below. Source: UN Comtrade.
+
+If those files are ever missing, the loader silently falls back to the gravity
+placeholder and the validation reports **0.957 instead of 0.701** — the circular
+figure documented below. Check the `provenance` column before quoting any number:
+
+```bash
+sqlite3 data/leather.db "SELECT DISTINCT provenance FROM raw_comtrade_trade;"
+```
+
+To pull fresh data yourself: get a free subscription key from
 [comtradeplus.un.org](https://comtradeplus.un.org), then
 
 ```bash
@@ -120,6 +135,11 @@ carries everything: **a country's own slaughter practice reaches its leather
 only in proportion to how much of its own hide it uses.** That is the
 proportional-mixing identity `L2 = s·L1 + (1−s)·m` recovered from the data,
 which doubles as a correctness check on the solver.
+
+## Attribution
+
+Trade data: **Source: UN Comtrade.** Hide and leather production: FAO, via the
+International Council of Tanners.
 
 ## Limitations
 

@@ -44,7 +44,12 @@ except ImportError:
     sys.exit("pip install requests")
 
 BASE = "https://fenixservices.fao.org/faostat/api/v1/en/data/QCL"
-ELEMENT_SLAUGHTERED = "5320"          # Producing or slaughtered animals (head)
+
+# FAOSTAT has TWO code systems and mixing them silently returns zero rows.
+# The "display" codes you see on the website (5320, 5510, 5312) are not the
+# "filter" codes the API query expects (2320, 2510, 2312). The first version
+# of this script used 5320 and got nothing back. Both are tried, filter first.
+ELEMENT_CODES = ["2320", "5320"]      # Producing or slaughtered animals (head)
 
 ITEMS = {"866": "cattle", "946": "buffalo", "976": "sheep", "1016": "goats"}
 
@@ -60,27 +65,82 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "faostat_slaughter.csv"
 
 
-def fetch(item_code: str) -> pd.DataFrame:
-    params = {
-        "area": ">", "item": item_code, "element": ELEMENT_SLAUGHTERED,
-        "year": YEARS, "show_codes": "true", "show_unit": "true",
-        "show_flags": "false", "null_values": "false", "output_type": "objects",
-    }
-    r = requests.get(BASE, params=params, timeout=90)
-    r.raise_for_status()
-    payload = r.json()
-    rows = payload.get("data", [])
-    if not rows:
-        raise RuntimeError(f"FAOSTAT returned no rows for item {item_code}")
-    return pd.DataFrame(rows)
+def fetch(item_code: str, verbose: bool = False) -> pd.DataFrame:
+    """Omitting `area` returns every country. `limit=-1` lifts the row cap."""
+    last = None
+    for element in ELEMENT_CODES:
+        params = {
+            "item": item_code, "element": element, "year": YEARS,
+            "show_codes": "true", "show_unit": "true", "show_flags": "false",
+            "null_values": "false", "output_type": "objects", "limit": "-1",
+        }
+        try:
+            r = requests.get(BASE, params=params, timeout=90)
+        except Exception as e:
+            last = f"connection failed: {e}"
+            continue
+        if verbose:
+            print(f"    element {element}: HTTP {r.status_code}, "
+                  f"{len(r.content)} bytes")
+        if r.status_code != 200:
+            last = f"HTTP {r.status_code}: {r.text[:200]}"
+            continue
+        try:
+            payload = r.json()
+        except Exception as e:
+            last = f"response was not JSON ({e}): {r.text[:200]}"
+            continue
+        rows = payload.get("data", [])
+        if rows:
+            if verbose:
+                print(f"    element {element}: {len(rows)} rows")
+            return pd.DataFrame(rows)
+        last = f"element {element} returned 0 rows"
+    raise RuntimeError(last or "no response")
+
+
+VERBOSE = "-v" in sys.argv or "--verbose" in sys.argv
+
+
+def probe() -> None:
+    """Minimal connectivity test: one known-good query from the FAO docs."""
+    print("Probing FAOSTAT with a documented example query "
+          "(China, wheat, area harvested, 2020)...")
+    try:
+        r = requests.get(BASE, params={"area": "5", "item": "15",
+                                       "element": "5312", "year": "2020",
+                                       "output_type": "objects"}, timeout=60)
+        print(f"  HTTP {r.status_code}, {len(r.content)} bytes")
+        n = len(r.json().get("data", [])) if r.status_code == 200 else 0
+        print(f"  rows: {n}")
+        if n:
+            print("  -> FAOSTAT is reachable and returning data.")
+        elif r.status_code in (520, 521, 522, 523, 524):
+            print(f"  -> HTTP {r.status_code} is a Cloudflare error: FAO's own")
+            print("     server is down or unreachable. Nothing to fix on your")
+            print("     side. Wait and run this again later.")
+        elif r.status_code in (429,):
+            print("  -> rate limited. Wait a few minutes and retry.")
+        elif 500 <= r.status_code < 600:
+            print(f"  -> HTTP {r.status_code}: FAO server error. Retry later.")
+        elif r.status_code == 200:
+            print("  -> reachable but returned no rows; the API may have changed.")
+        else:
+            print(f"  -> unexpected HTTP {r.status_code}. Retry later.")
+    except Exception as e:
+        print(f"  FAILED: {e}")
+        print("  -> cannot reach FAOSTAT from this machine.")
 
 
 def main() -> None:
+    if "--probe" in sys.argv:
+        probe()
+        return
     frames = []
     for code, name in ITEMS.items():
         print(f"  fetching FAOSTAT QCL item {code} ({name}) ...")
         try:
-            df = fetch(code)
+            df = fetch(code, verbose=VERBOSE)
         except Exception as e:
             print(f"    FAILED: {e}")
             continue
@@ -104,7 +164,10 @@ def main() -> None:
         print(f"    {len(d)} countries, {d['head'].sum() / 1e6:.1f}M head")
 
     if not frames:
-        sys.exit("No FAOSTAT data retrieved. Check your connection and retry.")
+        print("\nNo FAOSTAT data retrieved.")
+        print("Run with --probe to test whether FAOSTAT is reachable at all,")
+        print("or with -v to see the HTTP status and row count per request.")
+        sys.exit(1)
 
     out = pd.concat(frames, ignore_index=True)
     OUT.parent.mkdir(parents=True, exist_ok=True)

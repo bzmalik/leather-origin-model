@@ -1,5 +1,4 @@
 data/leather.db
-data/comtrade_flow_*.csv
 __pycache__/
 *.pyc
 .pytest_cache/

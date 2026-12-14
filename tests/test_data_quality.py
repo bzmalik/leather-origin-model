@@ -182,10 +182,16 @@ def test_loaded_species_streams_are_valid(conn):
 def test_no_placeholder_rows_when_real_data_exists(conn):
     """Guards the thing that would most embarrass a reader of this database:
     real and modelled flows sitting side by side without it being obvious."""
+    # Match the label PREFIX, not a substring anywhere in the string.
+    # SQLite's LIKE is case-insensitive for ASCII, and the placeholder label
+    # reads "...gravity allocation on real FAO margins...", so '%REAL%' matched
+    # every placeholder row as well. On a database with real data that was
+    # invisible (no placeholder rows exist to miscount), but on a fresh clone
+    # it reported 4,446 real and 4,446 placeholder rows and failed.
     real = q(conn, "SELECT COUNT(*) n FROM raw_comtrade_trade "
-                   "WHERE provenance LIKE '%REAL%'")["n"][0]
+                   "WHERE provenance LIKE 'REAL -%'")["n"][0]
     fake = q(conn, "SELECT COUNT(*) n FROM raw_comtrade_trade "
-                   "WHERE provenance LIKE '%PLACEHOLDER%'")["n"][0]
+                   "WHERE provenance LIKE 'STRUCTURAL PLACEHOLDER%'")["n"][0]
     if real > 0:
         assert fake == 0, (
             f"{fake} placeholder rows mixed in with {real} real ones. "
